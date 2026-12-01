@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 23390)
+Total output lines: 2148
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -265,6 +268,11 @@ class _HomePageState extends State<HomePage> {
             'https://api.github.com/repos/$updateRepository/releases/latest'));
         request.headers.set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
         final response = await request.close();
+        if (response.statusCode == HttpStatus.notFound) {
+          await _setStatus(_t('Für dieses Projekt wurde noch kein Update veröffentlicht.',
+              'No update has been published for this project yet.'));
+          return;
+        }
         if (response.statusCode != HttpStatus.ok) {
           throw HttpException('GitHub returned ${response.statusCode}');
         }
@@ -972,291 +980,7 @@ class _HomePageState extends State<HomePage> {
     bytes.setUint32(0, 322, Endian.big);
     bytes.setUint32(4, payload.length, Endian.big);
     for (var i = 0; i < payload.length; i++) {
-      bytes.setUint8(8 + i, payload[i]);
-    }
-    return bytes.buffer.asUint8List();
-  }
-
-  Future<String> _findJava() async {
-    if (_java.isNotEmpty && await File(_java).exists()) return _java;
-    if (_java.isNotEmpty &&
-        _java.toLowerCase() != 'java' &&
-        _java.toLowerCase() != 'java.exe') {
-      throw Exception(_t('Java wurde hier nicht gefunden: $_java',
-          'Java was not found here: $_java'));
-    }
-    final result = await Process.run('where.exe', ['java'], runInShell: false);
-    if (result.exitCode != 0 || (result.stdout as String).trim().isEmpty) {
-      throw Exception(_t(
-          'Java wurde nicht gefunden. Installiere Java oder lege java.exe im Unterordner jre\\bin des Randomizer-Ordners ab.',
-          'Java was not found. Install Java or place java.exe in the Randomizer folder’s jre\\bin subfolder.'));
-    }
-    return (result.stdout as String).trim().split(RegExp(r'\r?\n')).first;
-  }
-
-  Future<void> _launchEmulator(String romPath,
-      {required String saveDirectory}) async {
-    await Directory(saveDirectory).create(recursive: true);
-    await Process.start(
-      _emulator,
-      // mGBA's savegamePath config override is a directory; the emulator
-      // creates the matching .sav file there for this ROM.
-      ['-C', 'savegamePath=$saveDirectory', romPath],
-      mode: ProcessStartMode.detached,
-      runInShell: false,
-    );
-  }
-
-  Future<void> _checkFile(String path, String label) async {
-    if (!await File(path).exists()) {
-      throw Exception(_t(
-          '$label nicht gefunden:\n$path\n\nPrüfe den Basisordner und die Ordnerstruktur.',
-          '$label was not found:\n$path\n\nCheck the selected path and folder structure.'));
-    }
-  }
-
-  Future<void> _copyReplacing(String source, String destination) async {
-    if (source.toLowerCase() == destination.toLowerCase()) return;
-    final target = File(destination);
-    await target.parent.create(recursive: true);
-    if (await target.exists()) await target.delete();
-    await File(source).copy(destination);
-  }
-
-  String _newRunId() {
-    final now = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    String three(int n) => n.toString().padLeft(3, '0');
-    return '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}'
-        '${two(now.minute)}${two(now.second)}_${three(now.millisecond)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (_) => _windowCommand('drag'),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: const Color(0xff137b55),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      padding: const EdgeInsets.all(7),
-                      child: const _PokeBall(size: 34),
-                    ),
-                    const SizedBox(width: 13),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('POKÉMON  •  RANDOMIZER',
-                            style: TextStyle(
-                                color: Color(0xff687c70),
-                                fontSize: 10,
-                                letterSpacing: 1.5,
-                                fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 3),
-                        Text(
-                            _t('Pokémon Easy Randomize',
-                                'Pokémon Easy Randomize'),
-                            style: const TextStyle(
-                                color: Color(0xff173b2d),
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900)),
-                      ],
-                    ),
-                    const Spacer(),
-                    PopupMenuButton<String>(
-                      tooltip: _t('Sprache wählen', 'Choose language'),
-                      onSelected: _changeLanguage,
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(value: 'de', child: Text('Deutsch')),
-                        PopupMenuItem(value: 'en', child: Text('English')),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        child: Row(children: [
-                          const Icon(Icons.language_rounded, size: 19),
-                          const SizedBox(width: 4),
-                          Text(_language.toUpperCase(),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
-                        ]),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: _t('Einrichtungsassistent und Hilfe',
-                          'Setup wizard and help'),
-                      onPressed: _busy ? null : () => _showSetupWizard(),
-                      icon: const Icon(Icons.help_outline_rounded),
-                    ),
-                    TextButton.icon(
-                      onPressed: _busy ? null : _openSettings,
-                      icon: const Icon(Icons.tune_rounded),
-                      label: Text(_t('Einstellungen', 'Settings')),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: _t('Minimieren', 'Minimize'),
-                      onPressed: () => _windowCommand('minimize'),
-                      icon: const Icon(Icons.remove_rounded),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xffe6efe4),
-                        foregroundColor: const Color(0xff365343),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: _t('Schließen', 'Close'),
-                      onPressed: () => _windowCommand('close'),
-                      icon: const Icon(Icons.close_rounded),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xfff8e6e2),
-                        foregroundColor: const Color(0xffa33b2d),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 218,
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xff123e32),
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.fromLTRB(6, 4, 6, 14),
-                              child: Text(
-                                  _t('SPIELEBIBLIOTHEK', 'GAME LIBRARY'),
-                                  style: TextStyle(
-                                      color: Color(0xffa4c7b1),
-                                      fontSize: 10,
-                                      letterSpacing: 1.4,
-                                      fontWeight: FontWeight.w800)),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xff21664c),
-                                borderRadius: BorderRadius.circular(16),
-                                border:
-                                    Border.all(color: const Color(0xff56a77c)),
-                              ),
-                              child: Row(
-                                children: [
-                                  _PokeBall(size: 33),
-                                  SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Pokémon Emerald',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 13)),
-                                        SizedBox(height: 3),
-                                        Text('GAME BOY ADVANCE',
-                                            style: TextStyle(
-                                                color: Color(0xffc7e4d1),
-                                                fontSize: 9,
-                                                letterSpacing: 1)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Spacer(),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xff1a4b3b),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(Icons.info_outline_rounded,
-                                      size: 17, color: Color(0xffa4c7b1)),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _t('Weitere Pokémon-Spiele können später ergänzt werden.',
-                                          'More Pokémon games can be added later.'),
-                                      style: TextStyle(
-                                          color: Color(0xffd5e8dc),
-                                          fontSize: 11,
-                                          height: 1.35),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Container(
-                            height: 105,
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 22, vertical: 16),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xff16875c), Color(0xff075c48)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                          _t('DEIN ABENTEUER IN HOENN',
-                                              'YOUR HOENN ADVENTURE'),
-                                          style: TextStyle(
-                                              color: Color(0xffccebd8),
-                                              fontSize: 10,
-                                              letterSpacing: 1.5,
-                                              fontWeight: FontWeight.w800)),
-                                      SizedBox(height: 5),
-                                      Text('Pokémon Emerald',
-                                          style: TextStyle(
+      bytes.setUint8(8 + i…3390 tokens truncated…                                  style: TextStyle(
                                               color: Colors.white,
                                               fontSize: 25,
                                               fontWeight: FontWeight.w900)),
@@ -2140,3 +1864,4 @@ class _PokeBallPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PokeBallPainter oldDelegate) => false;
 }
+
