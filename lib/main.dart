@@ -12,6 +12,9 @@ const settingsString =
     '322GAgEAQL8AP8AAgEEAAIeJAAEFAAAFAABAQABAgAAAAAAAAAAMgEyAQAICTIGBAAyAAEAC0VtZXJhbGQgKEcpg4SMkuPDOIo=';
 const romBaseName = 'PokemonEasyRandomize';
 const legacyRomBaseName = 'Tristan_Aaron_Rando';
+const appVersion = '1.0.0';
+const releasesApiUrl =
+    'https://api.github.com/repos/TristanR1903/PokemonEasyRandomize/releases/latest';
 
 class RunRecord {
   const RunRecord(
@@ -238,6 +241,96 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<String?> _pickPath({required bool folder}) async {
+    try {
+      return await _windowChannel.invokeMethod<String>(
+          'pickPath', {'folder': folder});
+    } on PlatformException catch (error) {
+      await _setStatus(
+          _t('Dateiauswahl fehlgeschlagen: ${error.message}',
+              'Path selection failed: ${error.message}'),
+          error: true);
+      return null;
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    await _setStatus(_t('Suche nach Updates …', 'Checking for updates …'));
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+      try {
+        final request = await client.getUrl(Uri.parse(releasesApiUrl));
+        request.headers.set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
+        final response = await request.close();
+        if (response.statusCode != HttpStatus.ok) {
+          throw HttpException('GitHub returned ${response.statusCode}');
+        }
+        final release = jsonDecode(await response.transform(utf8.decoder).join())
+            as Map<String, dynamic>;
+        final tag = (release['tag_name'] as String? ?? '').replaceFirst(RegExp(r'^v'), '');
+        final assets = release['assets'] as List<dynamic>? ?? const [];
+        final installers = assets.whereType<Map<String, dynamic>>().where((asset) {
+          final name = (asset['name'] as String? ?? '').toLowerCase();
+          return name.endsWith('.exe') || name.endsWith('.msi');
+        }).toList();
+        if (tag.isEmpty || installers.isEmpty) {
+          throw const FormatException('No version tag or installer asset in release.');
+        }
+        if (!_isVersionNewer(tag, appVersion)) {
+          await _setStatus(_t('Du verwendest bereits die aktuelle Version ($appVersion).',
+              'You already have the latest version ($appVersion).'));
+          return;
+        }
+        final asset = installers.first;
+        final assetUrl = asset['browser_download_url'] as String;
+        final fileName = asset['name'] as String;
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(_t('Update verfügbar', 'Update available')),
+            content: Text(_t('Version $tag ist verfügbar. Installer herunterladen und starten?',
+                'Version $tag is available. Download and launch the installer?')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(_t('Später', 'Later'))),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(_t('Aktualisieren', 'Update'))),
+            ],
+          ),
+        );
+        if (accepted != true) return;
+        await _setStatus(_t('Lade Update herunter …', 'Downloading update …'));
+        final download = await client.getUrl(Uri.parse(assetUrl));
+        final downloadResponse = await download.close();
+        if (downloadResponse.statusCode != HttpStatus.ok) {
+          throw HttpException('Installer download returned ${downloadResponse.statusCode}');
+        }
+        final installer = File(_join(Directory.systemTemp.path, fileName));
+        await downloadResponse.pipe(installer.openWrite());
+        await Process.start(installer.path, [], mode: ProcessStartMode.detached);
+        await _windowCommand('close');
+      } finally {
+        client.close(force: true);
+      }
+    } catch (e) {
+      await _setStatus(
+          '${_t('Update-Prüfung fehlgeschlagen', 'Update check failed')}: $e',
+          error: true);
+    }
+  }
+
+  bool _isVersionNewer(String candidate, String current) {
+    List<int> parts(String version) => version
+        .split('.')
+        .map((part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final left = parts(candidate), right = parts(current);
+    for (var i = 0; i < (left.length > right.length ? left.length : right.length); i++) {
+      final a = i < left.length ? left[i] : 0;
+      final b = i < right.length ? right[i] : 0;
+      if (a != b) return a > b;
+    }
+    return false;
+  }
+
   Future<void> _changeLanguage(String language) async {
     if (language != 'de' && language != 'en') return;
     setState(() {
@@ -453,45 +546,64 @@ class _HomePageState extends State<HomePage> {
                     label: _t('Randomizer-JAR', 'Randomizer JAR'),
                     hint: _t(
                         'Pfad zu PokeRandoZX.jar', 'Path to PokeRandoZX.jar'),
-                    controller: _jarPath),
+                    controller: _jarPath,
+                    onPick: () => _pickPath(folder: false)),
                 _SettingPathField(
                     label: _t('Java-Programm', 'Java executable'),
                     hint: _t(
                         'java aus PATH oder vollständiger Pfad zu java.exe',
                         'java on PATH or the full path to java.exe'),
-                    controller: _javaPath),
+                    controller: _javaPath,
+                    onPick: () => _pickPath(folder: false)),
                 _SettingPathField(
                     label: _t('mGBA-Emulator', 'mGBA emulator'),
                     hint: _t('Pfad zu mGBA.exe', 'Path to mGBA.exe'),
-                    controller: _emulatorPath),
+                    controller: _emulatorPath,
+                    onPick: () => _pickPath(folder: false)),
                 _SettingPathField(
                     label: _t('Original-ROM', 'Source ROM'),
                     hint: _t('GBA-Datei als Randomizer-Eingabe',
                         'GBA file used as the randomizer input'),
-                    controller: _sourceRomPath),
+                    controller: _sourceRomPath,
+                    onPick: () => _pickPath(folder: false)),
                 _SettingPathField(
                     label: _t('Save-Vorlage', 'Save template'),
                     hint: _t('Save-Datei für einen frischen Lauf',
                         'Save file used to start a fresh run'),
-                    controller: _sourceSavePath),
+                    controller: _sourceSavePath,
+                    onPick: () => _pickPath(folder: false)),
                 _SettingPathField(
                     label: _t('Ausgabe-Ordner', 'Output folder'),
                     hint: _t(
                         'Aktueller Lauf und zeitgestempelte Historienkopien',
                         'Current run and timestamped history copies'),
-                    controller: _outputFolderPath),
+                    controller: _outputFolderPath,
+                    folder: true,
+                    onPick: () => _pickPath(folder: true)),
                 _SettingPathField(
                     label: _t('Ordner für aktuellen Spielstand',
                         'Current save folder'),
                     hint: _t('mGBA speichert die .sav-Datei in diesem Ordner',
                         'mGBA stores the .sav file in this folder'),
-                    controller: _currentSaveFolderPath),
+                    controller: _currentSaveFolderPath,
+                    folder: true,
+                    onPick: () => _pickPath(folder: true)),
                 _SettingPathField(
                     label: _t('Historien-Ordner', 'History folder'),
                     hint: _t('Ordner für archivierte ROMs und Saves',
                         'Folder for archived ROMs and saves'),
-                    controller: _historyPath),
+                    controller: _historyPath,
+                    folder: true,
+                    onPick: () => _pickPath(folder: true)),
                 const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _checkForUpdates,
+                    icon: const Icon(Icons.system_update_alt_rounded),
+                    label: Text(_t('Nach Updates suchen', 'Check for updates')),
+                  ),
+                ),
                 Text(
                   _t(
                     'Die Pfade werden auf diesem PC gespeichert. Für Java kannst du „java“ eingetragen lassen, wenn es über PATH verfügbar ist.',
@@ -1986,11 +2098,15 @@ class _SettingPathField extends StatelessWidget {
     required this.label,
     required this.hint,
     required this.controller,
+    required this.onPick,
+    this.folder = false,
   });
 
   final String label;
   final String hint;
   final TextEditingController controller;
+  final Future<String?> Function() onPick;
+  final bool folder;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -2002,6 +2118,16 @@ class _SettingPathField extends StatelessWidget {
             hintText: hint,
             border: const OutlineInputBorder(),
             isDense: true,
+            suffixIcon: IconButton(
+              tooltip: folder ? 'Ordner auswählen / Browse for folder' : 'Datei auswählen / Browse for file',
+              icon: Icon(folder ? Icons.folder_open_rounded : Icons.file_open_rounded),
+              onPressed: () async {
+                final selected = await onPick();
+                if (selected != null && selected.isNotEmpty) {
+                  controller.text = selected;
+                }
+              },
+            ),
           ),
         ),
       );

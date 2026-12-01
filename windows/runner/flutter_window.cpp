@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <shobjidl.h>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -37,7 +40,59 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
         const HWND window = GetHandle();
-        if (call.method_name() == "minimize") {
+        if (call.method_name() == "pickPath") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          bool is_folder = false;
+          if (args != nullptr) {
+            const auto it = args->find(flutter::EncodableValue("folder"));
+            if (it != args->end()) {
+              const auto* value = std::get_if<bool>(&it->second);
+              is_folder = value != nullptr && *value;
+            }
+          }
+          IFileDialog* dialog = nullptr;
+          const HRESULT created = CoCreateInstance(
+              CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+              IID_PPV_ARGS(&dialog));
+          if (FAILED(created)) {
+            result->Error("picker_failed", "Could not open the Windows file picker.");
+            return;
+          }
+          DWORD options = 0;
+          dialog->GetOptions(&options);
+          options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+          if (is_folder) {
+            options |= FOS_PICKFOLDERS;
+          } else {
+            options |= FOS_FILEMUSTEXIST;
+          }
+          dialog->SetOptions(options);
+          const HRESULT shown = dialog->Show(window);
+          if (shown == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+            dialog->Release();
+            result->Success();
+            return;
+          }
+          IShellItem* item = nullptr;
+          PWSTR path = nullptr;
+          if (SUCCEEDED(shown) && SUCCEEDED(dialog->GetResult(&item)) &&
+              SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            const int length = WideCharToMultiByte(CP_UTF8, 0, path, -1, nullptr,
+                                                   0, nullptr, nullptr);
+            std::vector<char> utf8_buffer(length > 0 ? length : 1, '\0');
+            if (length > 1) {
+              WideCharToMultiByte(CP_UTF8, 0, path, -1, utf8_buffer.data(),
+                                  length, nullptr, nullptr);
+            }
+            const std::string utf8_path(utf8_buffer.data());
+            result->Success(flutter::EncodableValue(utf8_path));
+            CoTaskMemFree(path);
+            item->Release();
+          } else {
+            result->Error("picker_failed", "Could not read the selected path.");
+          }
+          dialog->Release();
+        } else if (call.method_name() == "minimize") {
           ShowWindow(window, SW_MINIMIZE);
         } else if (call.method_name() == "close") {
           PostMessage(window, WM_CLOSE, 0, 0);
