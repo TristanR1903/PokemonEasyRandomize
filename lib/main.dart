@@ -265,6 +265,11 @@ class _HomePageState extends State<HomePage> {
             'https://api.github.com/repos/$updateRepository/releases/latest'));
         request.headers.set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
         final response = await request.close();
+        if (response.statusCode == HttpStatus.notFound) {
+          await _setStatus(_t('Für dieses Projekt wurde noch kein Update veröffentlicht.',
+              'No update has been published for this project yet.'));
+          return;
+        }
         if (response.statusCode != HttpStatus.ok) {
           throw HttpException('GitHub returned ${response.statusCode}');
         }
