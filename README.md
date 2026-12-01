@@ -32,6 +32,16 @@ flutter build windows --release
 
 The simple Windows installer source is in `installer/PokemonEasyRandomize-Installer.cs`. Build outputs and installer payloads are generated locally and are not tracked in Git.
 
+## Settings and updates
+
+Settings provide native Windows file and folder pickers. The update button checks the latest GitHub Release and can download and launch its `.exe` or `.msi` installer. Release builds must be compiled with `--dart-define=UPDATE_REPOSITORY=owner/repository`, and each published release needs to include an installer asset. For example:
+
+```powershell
+flutter build windows --release --dart-define=UPDATE_REPOSITORY=owner/repository
+```
+
+The installer lets users opt in to desktop and Start menu shortcuts; both are off by default.
+
 ## Data handling
 
 The launcher reads Emerald save data locally to show trainer information, party details, badges, and bag contents. Configured ROM, save, output, and history folders remain on the user's PC. Add no ROMs, saves, emulator files, or Randomizer JARs to the repository.
