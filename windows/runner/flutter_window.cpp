@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <objbase.h>
 #include <shobjidl.h>
 #include <string>
 #include <vector>
@@ -41,6 +42,17 @@ bool FlutterWindow::OnCreate() {
                  result) {
         const HWND window = GetHandle();
         if (call.method_name() == "pickPath") {
+          const HRESULT com_result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+          if (FAILED(com_result) && com_result != RPC_E_CHANGED_MODE) {
+            result->Error("picker_failed", "Could not initialize the Windows file picker.");
+            return;
+          }
+          struct ComScope {
+            bool owns_initialization;
+            ~ComScope() {
+              if (owns_initialization) CoUninitialize();
+            }
+          } com_scope{SUCCEEDED(com_result)};
           const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
           bool is_folder = false;
           if (args != nullptr) {
@@ -173,3 +185,4 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
 }
+
