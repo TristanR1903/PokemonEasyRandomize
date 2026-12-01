@@ -253,6 +253,29 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     await _setStatus(_t('Suche nach Updates …', 'Checking for updates …'));
+    var progressDialogOpen = true;
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_t('Suche nach Updates', 'Checking for updates')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_t('Bitte einen Moment warten …', 'Please wait a moment …')),
+            const SizedBox(height: 18),
+            const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+    ));
+
+    void closeProgressDialog() {
+      if (!progressDialogOpen) return;
+      progressDialogOpen = false;
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+
     try {
       if (updateRepository.isEmpty || !updateRepository.contains('/')) {
         throw StateError(_t(
@@ -268,9 +291,17 @@ class _HomePageState extends State<HomePage> {
             .set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
         final response = await request.close();
         if (response.statusCode == HttpStatus.notFound) {
+          closeProgressDialog();
           await _setStatus(_t(
               'Für dieses Projekt wurde noch kein Update veröffentlicht.',
               'No update has been published for this project yet.'));
+          await _showUpdateResult(
+            _t('Kein Release gefunden', 'No release found'),
+            _t(
+              'Für dieses Projekt wurde auf GitHub noch kein Release veröffentlicht.',
+              'No release has been published for this project on GitHub yet.',
+            ),
+          );
           return;
         }
         if (response.statusCode != HttpStatus.ok) {
@@ -292,14 +323,23 @@ class _HomePageState extends State<HomePage> {
               'No version tag or installer asset in release.');
         }
         if (!_isVersionNewer(tag, appVersion)) {
+          closeProgressDialog();
           await _setStatus(_t(
               'Du verwendest bereits die aktuelle Version ($appVersion).',
               'You already have the latest version ($appVersion).'));
+          await _showUpdateResult(
+            _t('Alles aktuell', 'You’re up to date'),
+            _t(
+              'Du verwendest bereits Version $appVersion.',
+              'You are already using version $appVersion.',
+            ),
+          );
           return;
         }
         final asset = installers.first;
         final assetUrl = asset['browser_download_url'] as String;
         final fileName = asset['name'] as String;
+        closeProgressDialog();
         final accepted = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
@@ -319,6 +359,23 @@ class _HomePageState extends State<HomePage> {
         );
         if (accepted != true) return;
         await _setStatus(_t('Lade Update herunter …', 'Downloading update …'));
+        progressDialogOpen = true;
+        unawaited(showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title:
+                Text(_t('Update wird heruntergeladen', 'Downloading update')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(fileName),
+                const SizedBox(height: 18),
+                const LinearProgressIndicator(),
+              ],
+            ),
+          ),
+        ));
         final download = await client.getUrl(Uri.parse(assetUrl));
         final downloadResponse = await download.close();
         if (downloadResponse.statusCode != HttpStatus.ok) {
@@ -327,6 +384,14 @@ class _HomePageState extends State<HomePage> {
         }
         final installer = File(_join(Directory.systemTemp.path, fileName));
         await downloadResponse.pipe(installer.openWrite());
+        closeProgressDialog();
+        await _showUpdateResult(
+          _t('Download abgeschlossen', 'Download complete'),
+          _t(
+            'Der Installer wird jetzt gestartet.',
+            'The installer will now start.',
+          ),
+        );
         await Process.start(installer.path, [],
             mode: ProcessStartMode.detached);
         await _windowCommand('close');
@@ -334,10 +399,40 @@ class _HomePageState extends State<HomePage> {
         client.close(force: true);
       }
     } catch (e) {
+      closeProgressDialog();
       await _setStatus(
           '${_t('Update-Prüfung fehlgeschlagen', 'Update check failed')}: $e',
           error: true);
+      await _showUpdateResult(
+        _t('Update-Prüfung fehlgeschlagen', 'Update check failed'),
+        e.toString(),
+        isError: true,
+      );
     }
+  }
+
+  Future<void> _showUpdateResult(String title, String message,
+      {bool isError = false}) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          isError ? Icons.error_outline : Icons.info_outline,
+          color: isError
+              ? Theme.of(dialogContext).colorScheme.error
+              : Theme.of(dialogContext).colorScheme.primary,
+        ),
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_t('Schließen', 'Close')),
+          ),
+        ],
+      ),
+    );
   }
 
   bool _isVersionNewer(String candidate, String current) {
