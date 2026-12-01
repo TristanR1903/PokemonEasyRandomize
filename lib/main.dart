@@ -11,10 +11,8 @@ import 'emerald_save_parser.dart';
 const settingsString =
     '322GAgEAQL8AP8AAgEEAAIeJAAEFAAAFAABAQABAgAAAAAAAAAAMgEyAQAICTIGBAAyAAEAC0VtZXJhbGQgKEcpg4SMkuPDOIo=';
 const romBaseName = 'PokemonEasyRandomize';
-const legacyRomBaseName = 'Tristan_Aaron_Rando';
 const appVersion = '1.0.0';
-const releasesApiUrl =
-    'https://api.github.com/repos/TristanR1903/PokemonEasyRandomize/releases/latest';
+const updateRepository = String.fromEnvironment('UPDATE_REPOSITORY');
 
 class RunRecord {
   const RunRecord(
@@ -199,7 +197,6 @@ class _HomePageState extends State<HomePage> {
           '${_t('Einstellungen konnten nicht geladen werden', 'Could not load settings')}: $e',
           error: true);
     }
-    await _migrateLegacyCurrentFiles();
     await _refreshHistory();
     await _syncActiveSaveToHistory();
     _startSaveSyncTimer();
@@ -257,9 +254,15 @@ class _HomePageState extends State<HomePage> {
   Future<void> _checkForUpdates() async {
     await _setStatus(_t('Suche nach Updates …', 'Checking for updates …'));
     try {
+      if (updateRepository.isEmpty || !updateRepository.contains('/')) {
+        throw StateError(_t(
+            'Für diese Programmversion ist kein Update-Repository konfiguriert.',
+            'No update repository is configured for this build.'));
+      }
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
       try {
-        final request = await client.getUrl(Uri.parse(releasesApiUrl));
+        final request = await client.getUrl(Uri.parse(
+            'https://api.github.com/repos/$updateRepository/releases/latest'));
         request.headers.set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
         final response = await request.close();
         if (response.statusCode != HttpStatus.ok) {
@@ -650,20 +653,17 @@ class _HomePageState extends State<HomePage> {
             .split(Platform.pathSeparator)
             .where((segment) => segment.isNotEmpty)
             .last;
-        await _migrateLegacyFilesInDirectory(entity.path);
         final romPath = _join(entity.path, '$romBaseName.gba');
         final savePath = _join(entity.path, '$romBaseName.sav');
         if (await File(romPath).exists() && await File(savePath).exists()) {
           var starters = await _readStarters([
             '$romPath.log',
             _join(_join(_outputFolder, id), '$romBaseName.gba.log'),
-            _join(_join(_outputFolder, id), '$legacyRomBaseName.gba.log'),
           ]);
           if (starters.isEmpty && id == _activeRunId) {
             starters = await _readStarters([
               '$_rom.log',
               _join(_outputFolder, '$romBaseName.randomizing.gba.log'),
-              _join(_outputFolder, '$legacyRomBaseName.randomizing.gba.log'),
             ]);
           }
           EmeraldSaveSummary? saveSummary;
@@ -698,39 +698,6 @@ class _HomePageState extends State<HomePage> {
         _selectedRunId = entries.isEmpty ? null : entries.first.id;
       }
     });
-  }
-
-  Future<void> _migrateLegacyCurrentFiles() async {
-    await _migrateLegacyFilesInDirectory(_outputFolder);
-    await _migrateLegacyFilesInDirectory(_saveFolder);
-  }
-
-  Future<void> _migrateLegacyFilesInDirectory(String directory) async {
-    if (directory.isEmpty) return;
-    final legacyRom = _join(directory, '$legacyRomBaseName.gba');
-    final genericRom = _join(directory, '$romBaseName.gba');
-    await _renameIfDestinationMissing(legacyRom, genericRom);
-    await _renameIfDestinationMissing('$legacyRom.log', '$genericRom.log');
-    await _renameIfDestinationMissing(
-      _join(directory, '$legacyRomBaseName.sav'),
-      _join(directory, '$romBaseName.sav'),
-    );
-    await _renameIfDestinationMissing(
-      _join(directory, '$legacyRomBaseName.cheats'),
-      _join(directory, '$romBaseName.cheats'),
-    );
-    await _renameIfDestinationMissing(
-      _join(directory, '$legacyRomBaseName.gba.cheats'),
-      _join(directory, '$romBaseName.gba.cheats'),
-    );
-  }
-
-  Future<void> _renameIfDestinationMissing(
-      String oldPath, String newPath) async {
-    final oldFile = File(oldPath);
-    if (await oldFile.exists() && !await File(newPath).exists()) {
-      await oldFile.rename(newPath);
-    }
   }
 
   Future<List<String>> _readStarters(List<String> logPaths) async {

@@ -13,7 +13,7 @@ void main() {
   final block1 = Uint8List(0x3D88);
   final block2 = Uint8List(0xF2C);
 
-  _writeGameText(block2, 0, 'TRISTAN', 8);
+  _writeGameText(block2, 0, 'DEMO', 8);
   block2[8] = 0; // Male player character.
   _write16(block1, 0x234, 6);
   final party = [
