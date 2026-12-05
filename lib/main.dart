@@ -240,8 +240,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<String?> _pickPath({required bool folder}) async {
     try {
-      return await _windowChannel.invokeMethod<String>(
-          'pickPath', {'folder': folder});
+      return await _windowChannel
+          .invokeMethod<String>('pickPath', {'folder': folder});
     } on PlatformException catch (error) {
       await _setStatus(
           _t('Dateiauswahl fehlgeschlagen: ${error.message}',
@@ -253,85 +253,198 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     await _setStatus(_t('Suche nach Updates …', 'Checking for updates …'));
+    var progressDialogOpen = true;
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_t('Suche nach Updates', 'Checking for updates')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_t('Bitte einen Moment warten …', 'Please wait a moment …')),
+            const SizedBox(height: 18),
+            const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+    ));
+
+    void closeProgressDialog() {
+      if (!progressDialogOpen) return;
+      progressDialogOpen = false;
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+
     try {
       if (updateRepository.isEmpty || !updateRepository.contains('/')) {
         throw StateError(_t(
             'Für diese Programmversion ist kein Update-Repository konfiguriert.',
             'No update repository is configured for this build.'));
       }
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 15);
       try {
         final request = await client.getUrl(Uri.parse(
             'https://api.github.com/repos/$updateRepository/releases/latest'));
-        request.headers.set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
+        request.headers
+            .set(HttpHeaders.userAgentHeader, 'PokemonEasyRandomize');
         final response = await request.close();
         if (response.statusCode == HttpStatus.notFound) {
-          await _setStatus(_t('Für dieses Projekt wurde noch kein Update veröffentlicht.',
+          closeProgressDialog();
+          await _setStatus(_t(
+              'Für dieses Projekt wurde noch kein Update veröffentlicht.',
               'No update has been published for this project yet.'));
+          await _showUpdateResult(
+            _t('Kein Release gefunden', 'No release found'),
+            _t(
+              'Für dieses Projekt wurde auf GitHub noch kein Release veröffentlicht.',
+              'No release has been published for this project on GitHub yet.',
+            ),
+          );
           return;
         }
         if (response.statusCode != HttpStatus.ok) {
           throw HttpException('GitHub returned ${response.statusCode}');
         }
-        final release = jsonDecode(await response.transform(utf8.decoder).join())
-            as Map<String, dynamic>;
-        final tag = (release['tag_name'] as String? ?? '').replaceFirst(RegExp(r'^v'), '');
+        final release =
+            jsonDecode(await response.transform(utf8.decoder).join())
+                as Map<String, dynamic>;
+        final tag = (release['tag_name'] as String? ?? '')
+            .replaceFirst(RegExp(r'^v'), '');
         final assets = release['assets'] as List<dynamic>? ?? const [];
-        final installers = assets.whereType<Map<String, dynamic>>().where((asset) {
+        final installers =
+            assets.whereType<Map<String, dynamic>>().where((asset) {
           final name = (asset['name'] as String? ?? '').toLowerCase();
           return name.endsWith('.exe') || name.endsWith('.msi');
         }).toList();
         if (tag.isEmpty || installers.isEmpty) {
-          throw const FormatException('No version tag or installer asset in release.');
+          throw const FormatException(
+              'No version tag or installer asset in release.');
         }
         if (!_isVersionNewer(tag, appVersion)) {
-          await _setStatus(_t('Du verwendest bereits die aktuelle Version ($appVersion).',
+          closeProgressDialog();
+          await _setStatus(_t(
+              'Du verwendest bereits die aktuelle Version ($appVersion).',
               'You already have the latest version ($appVersion).'));
+          await _showUpdateResult(
+            _t('Alles aktuell', 'You’re up to date'),
+            _t(
+              'Du verwendest bereits Version $appVersion.',
+              'You are already using version $appVersion.',
+            ),
+          );
           return;
         }
         final asset = installers.first;
         final assetUrl = asset['browser_download_url'] as String;
         final fileName = asset['name'] as String;
+        closeProgressDialog();
         final accepted = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: Text(_t('Update verfügbar', 'Update available')),
-            content: Text(_t('Version $tag ist verfügbar. Installer herunterladen und starten?',
+            content: Text(_t(
+                'Version $tag ist verfügbar. Installer herunterladen und starten?',
                 'Version $tag is available. Download and launch the installer?')),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(_t('Später', 'Later'))),
-              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(_t('Aktualisieren', 'Update'))),
+              TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: Text(_t('Später', 'Later'))),
+              FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: Text(_t('Aktualisieren', 'Update'))),
             ],
           ),
         );
         if (accepted != true) return;
         await _setStatus(_t('Lade Update herunter …', 'Downloading update …'));
+        progressDialogOpen = true;
+        unawaited(showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title:
+                Text(_t('Update wird heruntergeladen', 'Downloading update')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(fileName),
+                const SizedBox(height: 18),
+                const LinearProgressIndicator(),
+              ],
+            ),
+          ),
+        ));
         final download = await client.getUrl(Uri.parse(assetUrl));
         final downloadResponse = await download.close();
         if (downloadResponse.statusCode != HttpStatus.ok) {
-          throw HttpException('Installer download returned ${downloadResponse.statusCode}');
+          throw HttpException(
+              'Installer download returned ${downloadResponse.statusCode}');
         }
         final installer = File(_join(Directory.systemTemp.path, fileName));
         await downloadResponse.pipe(installer.openWrite());
-        await Process.start(installer.path, [], mode: ProcessStartMode.detached);
+        closeProgressDialog();
+        await _showUpdateResult(
+          _t('Download abgeschlossen', 'Download complete'),
+          _t(
+            'Der Installer wird jetzt gestartet.',
+            'The installer will now start.',
+          ),
+        );
+        await Process.start(installer.path, [],
+            mode: ProcessStartMode.detached);
         await _windowCommand('close');
       } finally {
         client.close(force: true);
       }
     } catch (e) {
+      closeProgressDialog();
       await _setStatus(
           '${_t('Update-Prüfung fehlgeschlagen', 'Update check failed')}: $e',
           error: true);
+      await _showUpdateResult(
+        _t('Update-Prüfung fehlgeschlagen', 'Update check failed'),
+        e.toString(),
+        isError: true,
+      );
     }
+  }
+
+  Future<void> _showUpdateResult(String title, String message,
+      {bool isError = false}) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          isError ? Icons.error_outline : Icons.info_outline,
+          color: isError
+              ? Theme.of(dialogContext).colorScheme.error
+              : Theme.of(dialogContext).colorScheme.primary,
+        ),
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_t('Schließen', 'Close')),
+          ),
+        ],
+      ),
+    );
   }
 
   bool _isVersionNewer(String candidate, String current) {
     List<int> parts(String version) => version
         .split('.')
-        .map((part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .map(
+            (part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
         .toList();
     final left = parts(candidate), right = parts(current);
-    for (var i = 0; i < (left.length > right.length ? left.length : right.length); i++) {
+    for (var i = 0;
+        i < (left.length > right.length ? left.length : right.length);
+        i++) {
       final a = i < left.length ? left[i] : 0;
       final b = i < right.length ? right[i] : 0;
       if (a != b) return a > b;
@@ -1404,6 +1517,10 @@ class _HomePageState extends State<HomePage> {
                                                   run.id == _selectedRunId))
                                           : _buildEmptyInventory(),
                                     ),
+                                    if (_busy || _error) ...[
+                                      const SizedBox(height: 8),
+                                      _buildStatusMessage(),
+                                    ],
                                     const SizedBox(height: 10),
                                     Row(
                                       children: [
@@ -1412,7 +1529,8 @@ class _HomePageState extends State<HomePage> {
                                         ),
                                         const SizedBox(width: 12),
                                         OutlinedButton.icon(
-                                          onPressed: _busy ? null : _launchCurrent,
+                                          onPressed:
+                                              _busy ? null : _launchCurrent,
                                           icon: const Icon(
                                               Icons.play_arrow_rounded,
                                               size: 19),
@@ -1499,53 +1617,53 @@ class _HomePageState extends State<HomePage> {
                 onTap: () => _showPlayerDetails(run),
                 borderRadius: BorderRadius.circular(18),
                 child: Container(
-                width: 240,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                    color: const Color(0xffeaf4e9),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xffd5e6d5))),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(
-                        child: FittedBox(
-                            fit: BoxFit.contain,
-                            child:
-                                _EmeraldTrainerSprite(isFemale: run.isFemale))),
-                    const SizedBox(height: 3),
-                    Text(
-                        run.trainerName.isEmpty
-                            ? _t('Trainer', 'Trainer')
-                            : run.trainerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xff173b2d))),
-                    Text(
-                        run.isFemale
-                            ? _t('Trainerin', 'Trainer')
-                            : _t('Trainer', 'Trainer'),
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: const Color(0xff668070))),
-                    Text('Sprite: kyledove / Showdown',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                            color: const Color(0xff8a9a8f), fontSize: 8)),
-                    const SizedBox(height: 3),
-                    Text(run.label,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: const Color(0xff718477))),
-                  ],
+                  width: 240,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                      color: const Color(0xffeaf4e9),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xffd5e6d5))),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Expanded(
+                          child: FittedBox(
+                              fit: BoxFit.contain,
+                              child: _EmeraldTrainerSprite(
+                                  isFemale: run.isFemale))),
+                      const SizedBox(height: 3),
+                      Text(
+                          run.trainerName.isEmpty
+                              ? _t('Trainer', 'Trainer')
+                              : run.trainerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xff173b2d))),
+                      Text(
+                          run.isFemale
+                              ? _t('Trainerin', 'Trainer')
+                              : _t('Trainer', 'Trainer'),
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: const Color(0xff668070))),
+                      Text('Sprite: kyledove / Showdown',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                              color: const Color(0xff8a9a8f), fontSize: 8)),
+                      const SizedBox(height: 3),
+                      Text(run.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: const Color(0xff718477))),
+                    ],
+                  ),
                 ),
-                ),
-                ),
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -1579,8 +1697,7 @@ class _HomePageState extends State<HomePage> {
                                             english: _language == 'en',
                                             onTap: team[row * 3 + col] == null
                                                 ? null
-                                                : () => _showPokemonDetails(
-                                                    run,
+                                                : () => _showPokemonDetails(run,
                                                     team[row * 3 + col]!))),
                                   ],
                                 ],
@@ -1604,32 +1721,73 @@ class _HomePageState extends State<HomePage> {
     final selected = _history.where((run) => run.id == _selectedRunId);
     final run = selected.isEmpty ? null : selected.first;
     return Row(children: [
-      if (_busy || _error) ...[
-        Tooltip(
-          message: _status,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.error),
-        ),
-        const SizedBox(width: 8),
-      ],
       Text(_t('ORDEN', 'BADGES'),
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1, color: Color(0xff456553))),
+          style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1,
+              color: Color(0xff456553))),
       const SizedBox(width: 8),
       for (var i = 0; i < 8; i++) ...[
         if (i > 0) const SizedBox(width: 3),
-        _GymBadge(index: i, earned: run?.badges != null && i < run!.badges!, english: _language == 'en'),
+        _GymBadge(
+            index: i,
+            earned: run?.badges != null && i < run!.badges!,
+            english: _language == 'en'),
       ],
       const SizedBox(width: 6),
-      Text(run?.badges == null ? '?/8' : '${run!.badges}/8', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xff456553))),
+      Text(run?.badges == null ? '?/8' : '${run!.badges}/8',
+          style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: Color(0xff456553))),
     ]);
   }
 
+  Widget _buildStatusMessage() {
+    final color = _error
+        ? Theme.of(context).colorScheme.error
+        : Theme.of(context).colorScheme.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          if (_busy)
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          else
+            Icon(Icons.error_outline, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _status,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: color, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showPlayerDetails(RunRecord run) {
-    final categories = <String>['Items', 'Key items', 'Poké Balls', 'TMs & HMs', 'Berries'];
+    final categories = <String>[
+      'Items',
+      'Key items',
+      'Poké Balls',
+      'TMs & HMs',
+      'Berries'
+    ];
     final labels = _language == 'en'
         ? categories
         : const ['Items', 'Basis-Items', 'Pokébälle', 'TMs & VMs', 'Beeren'];
@@ -1650,7 +1808,8 @@ class _HomePageState extends State<HomePage> {
               const Icon(Icons.account_balance_wallet_outlined, size: 19),
               const SizedBox(width: 8),
               Text(_t('₽ ${run.money}', '₽ ${run.money}'),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w900)),
               const Spacer(),
               Text('${run.inventory.length} ${_t('Gegenstände', 'items')}'),
             ]),
@@ -1665,13 +1824,18 @@ class _HomePageState extends State<HomePage> {
             ),
           ]),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(_t('Schließen', 'Close')))],
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(_t('Schließen', 'Close')))
+        ],
       ),
     );
   }
 
   Widget _inventorySection(RunRecord run, String category, String label) {
-    final items = run.inventory.where((item) => item.pocket == category).toList();
+    final items =
+        run.inventory.where((item) => item.pocket == category).toList();
     return ExpansionTile(
       initiallyExpanded: items.isNotEmpty,
       leading: const Icon(Icons.inventory_2_outlined, color: Color(0xff4b8061)),
@@ -1691,9 +1855,11 @@ class _HomePageState extends State<HomePage> {
                         : '#${item.id}';
                     return ListTile(
                       dense: true,
-                      leading: const Icon(Icons.circle, size: 9, color: Color(0xffd69a32)),
+                      leading: const Icon(Icons.circle,
+                          size: 9, color: Color(0xffd69a32)),
                       title: Text('$name'),
-                      trailing: Text('×${item.quantity}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      trailing: Text('×${item.quantity}',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
                     );
                   },
                 ),
@@ -1708,8 +1874,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showPokemonDetails(RunRecord run, EmeraldPartyMember member) {
-    final starter = run.actualStarter != null && member.nickname.toLowerCase() == run.actualStarter!.toLowerCase();
-    final dex = member.species >= 252 && member.species <= 276 ? 201 : (member.species > 276 ? member.species - 25 : member.species);
+    final starter = run.actualStarter != null &&
+        member.nickname.toLowerCase() == run.actualStarter!.toLowerCase();
+    final dex = member.species >= 252 && member.species <= 276
+        ? 201
+        : (member.species > 276 ? member.species - 25 : member.species);
     showDialog<void>(
       context: context,
       builder: (context) => FutureBuilder<Map<String, dynamic>>(
@@ -1718,36 +1887,88 @@ class _HomePageState extends State<HomePage> {
           final lookup = snapshot.data;
           final speciesData = lookup?['species']?[dex.toString()];
           final name = speciesData is Map
-              ? (speciesData['names']?[_language] ?? speciesData['names']?['en'] ?? 'Pokémon #$dex')
+              ? (speciesData['names']?[_language] ??
+                  speciesData['names']?['en'] ??
+                  'Pokémon #$dex')
               : 'Pokémon #$dex';
-          final types = speciesData is Map ? (speciesData['types'] as List? ?? const []) : const [];
-          final abilities = speciesData is Map ? (speciesData['abilities'] as List? ?? const []) : const [];
+          final types = speciesData is Map
+              ? (speciesData['types'] as List? ?? const [])
+              : const [];
+          final abilities = speciesData is Map
+              ? (speciesData['abilities'] as List? ?? const [])
+              : const [];
           final abilityIndex = abilities.length < 2 ? 0 : member.abilitySlot;
-          final abilityId = abilities.isEmpty ? null : abilities[abilityIndex.clamp(0, abilities.length - 1)];
-          final abilityNames = abilityId == null ? null : lookup?['abilities']?[abilityId.toString()];
+          final abilityId = abilities.isEmpty
+              ? null
+              : abilities[abilityIndex.clamp(0, abilities.length - 1)];
+          final abilityNames = abilityId == null
+              ? null
+              : lookup?['abilities']?[abilityId.toString()];
           final itemNames = lookup?['items']?[member.heldItem.toString()];
           return AlertDialog(
             backgroundColor: const Color(0xfff3f8ed),
-            title: Text(member.nickname.isEmpty ? '$name · Lv. ${member.level}' : '${member.nickname} · $name'),
+            title: Text(member.nickname.isEmpty
+                ? '$name · Lv. ${member.level}'
+                : '${member.nickname} · $name'),
             content: SizedBox(
               width: 390,
               child: snapshot.connectionState != ConnectionState.done
-                  ? const SizedBox(height: 170, child: Center(child: CircularProgressIndicator()))
-                  : SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      SizedBox(width: 132, height: 112, child: Image.network('https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/$dex.png', filterQuality: FilterQuality.none, errorBuilder: (_, __, ___) => const Icon(Icons.catching_pokemon, size: 70, color: Color(0xff508467)))),
-                      Wrap(spacing: 6, children: [for (final typeId in types) _infoChip(_localizedLookup(lookup?['types']?[typeId.toString()]), const Color(0xffdceee0))]),
-                      if (starter) _infoChip(_t('Starter', 'Starter'), const Color(0xffffedbf)),
-                      _detailLine(_t('Art', 'Species'), '$name (#${dex.toString().padLeft(3, '0')})'),
+                  ? const SizedBox(
+                      height: 170,
+                      child: Center(child: CircularProgressIndicator()))
+                  : SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox(
+                          width: 132,
+                          height: 112,
+                          child: Image.network(
+                              'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/$dex.png',
+                              filterQuality: FilterQuality.none,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.catching_pokemon,
+                                  size: 70,
+                                  color: Color(0xff508467)))),
+                      Wrap(spacing: 6, children: [
+                        for (final typeId in types)
+                          _infoChip(
+                              _localizedLookup(
+                                  lookup?['types']?[typeId.toString()]),
+                              const Color(0xffdceee0))
+                      ]),
+                      if (starter)
+                        _infoChip(
+                            _t('Starter', 'Starter'), const Color(0xffffedbf)),
+                      _detailLine(_t('Art', 'Species'),
+                          '$name (#${dex.toString().padLeft(3, '0')})'),
                       _detailLine(_t('Level', 'Level'), '${member.level}'),
-                      _detailLine(_t('Fähigkeit', 'Ability'), _localizedLookup(abilityNames)),
-                      _detailLine(_t('Getragenes Item', 'Held item'), member.heldItem == 0 ? _t('Keines', 'None') : _localizedLookup(itemNames)),
+                      _detailLine(_t('Fähigkeit', 'Ability'),
+                          _localizedLookup(abilityNames)),
+                      _detailLine(
+                          _t('Getragenes Item', 'Held item'),
+                          member.heldItem == 0
+                              ? _t('Keines', 'None')
+                              : _localizedLookup(itemNames)),
                       const SizedBox(height: 8),
-                      Align(alignment: Alignment.centerLeft, child: Text(_t('ATTACKEN · AP', 'MOVES · PP'), style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: Color(0xff456553)))),
-                      if (member.moves.isEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_t('Keine Attacken gespeichert', 'No moves stored'))),
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(_t('ATTACKEN · AP', 'MOVES · PP'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1,
+                                  color: Color(0xff456553)))),
+                      if (member.moves.isEmpty)
+                        Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(_t('Keine Attacken gespeichert',
+                                'No moves stored'))),
                       for (final move in member.moves) _moveLine(lookup, move),
                     ])),
             ),
-            actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(_t('Schließen', 'Close')))],
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(_t('Schließen', 'Close')))
+            ],
           );
         },
       ),
@@ -1755,7 +1976,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _localizedLookup(dynamic value) {
-    if (value is Map) return (value[_language] ?? value['en'] ?? '—').toString();
+    if (value is Map)
+      return (value[_language] ?? value['en'] ?? '—').toString();
     return '—';
   }
 
@@ -1774,10 +1996,15 @@ class _HomePageState extends State<HomePage> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
-        Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700))),
-        if (typeId != null) Text(_localizedLookup(lookup?['types']?[typeId.toString()]), style: const TextStyle(fontSize: 11, color: Color(0xff668070))),
+        Expanded(
+            child: Text(name,
+                style: const TextStyle(fontWeight: FontWeight.w700))),
+        if (typeId != null)
+          Text(_localizedLookup(lookup?['types']?[typeId.toString()]),
+              style: const TextStyle(fontSize: 11, color: Color(0xff668070))),
         const SizedBox(width: 9),
-        Text('${move.pp}/$maxPp ${_t('AP', 'PP')}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        Text('${move.pp}/$maxPp ${_t('AP', 'PP')}',
+            style: const TextStyle(fontWeight: FontWeight.w800)),
       ]),
     );
   }
@@ -1785,14 +2012,20 @@ class _HomePageState extends State<HomePage> {
   Widget _detailLine(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(children: [
-          Expanded(child: Text(label, style: const TextStyle(color: Color(0xff668070)))),
-          Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(
+              child: Text(label,
+                  style: const TextStyle(color: Color(0xff668070)))),
+          Flexible(
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontWeight: FontWeight.w700))),
         ]),
       );
 }
 
 class _PokemonInventorySlot extends StatelessWidget {
-  const _PokemonInventorySlot({required this.member, required this.english, this.onTap});
+  const _PokemonInventorySlot(
+      {required this.member, required this.english, this.onTap});
   final EmeraldPartyMember? member;
   final bool english;
   final VoidCallback? onTap;
@@ -1811,67 +2044,67 @@ class _PokemonInventorySlot extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(15),
       child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-          color: pokemon == null ? const Color(0xfff5f8f3) : Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(
-              color: pokemon == null
-                  ? const Color(0xffe4ebe1)
-                  : const Color(0xffd7e5d5))),
-      child: pokemon == null
-          ? Row(children: [
-              Icon(Icons.add_rounded, color: Colors.grey.shade400),
-              const SizedBox(width: 8),
-              Text(english ? 'Empty slot' : 'Freier Platz',
-                  style: TextStyle(
-                      color: Colors.grey.shade500,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600))
-            ])
-          : Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: _nationalDex == null
-                      ? const Icon(Icons.catching_pokemon_rounded,
-                          size: 38, color: Color(0xff80a38d))
-                      : Image.network(
-                          'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${_nationalDex!}.png',
-                          filterQuality: FilterQuality.none,
-                          errorBuilder: (_, __, ___) => const Icon(
-                              Icons.catching_pokemon_rounded,
-                              size: 38,
-                              color: Color(0xff80a38d))),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                          pokemon.nickname.isEmpty
-                              ? 'Pokémon #${pokemon.species}'
-                              : pokemon.nickname,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xff173b2d))),
-                      const SizedBox(height: 3),
-                      Text('Lv. ${pokemon.level}',
-                          style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xff728477))),
-                    ],
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+            color: pokemon == null ? const Color(0xfff5f8f3) : Colors.white,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+                color: pokemon == null
+                    ? const Color(0xffe4ebe1)
+                    : const Color(0xffd7e5d5))),
+        child: pokemon == null
+            ? Row(children: [
+                Icon(Icons.add_rounded, color: Colors.grey.shade400),
+                const SizedBox(width: 8),
+                Text(english ? 'Empty slot' : 'Freier Platz',
+                    style: TextStyle(
+                        color: Colors.grey.shade500,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600))
+              ])
+            : Row(
+                children: [
+                  SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: _nationalDex == null
+                        ? const Icon(Icons.catching_pokemon_rounded,
+                            size: 38, color: Color(0xff80a38d))
+                        : Image.network(
+                            'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${_nationalDex!}.png',
+                            filterQuality: FilterQuality.none,
+                            errorBuilder: (_, __, ___) => const Icon(
+                                Icons.catching_pokemon_rounded,
+                                size: 38,
+                                color: Color(0xff80a38d))),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            pokemon.nickname.isEmpty
+                                ? 'Pokémon #${pokemon.species}'
+                                : pokemon.nickname,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xff173b2d))),
+                        const SizedBox(height: 3),
+                        Text('Lv. ${pokemon.level}',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xff728477))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -2091,8 +2324,11 @@ class _SettingPathField extends StatelessWidget {
             border: const OutlineInputBorder(),
             isDense: true,
             suffixIcon: IconButton(
-              tooltip: folder ? 'Ordner auswählen / Browse for folder' : 'Datei auswählen / Browse for file',
-              icon: Icon(folder ? Icons.folder_open_rounded : Icons.file_open_rounded),
+              tooltip: folder
+                  ? 'Ordner auswählen / Browse for folder'
+                  : 'Datei auswählen / Browse for file',
+              icon: Icon(
+                  folder ? Icons.folder_open_rounded : Icons.file_open_rounded),
               onPressed: () async {
                 final selected = await onPick();
                 if (selected != null && selected.isNotEmpty) {
