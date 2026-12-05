@@ -2,6 +2,9 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <propkey.h>
+#include <propvarutil.h>
+#include <shobjidl.h>
 
 #include "resource.h"
 
@@ -16,7 +19,8 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr const wchar_t kWindowClassName[] =
+    L"POKEMON_EASY_RANDOMIZE_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
 ///
@@ -157,6 +161,20 @@ bool Win32Window::Create(const std::wstring& title,
               reinterpret_cast<LPARAM>(app_icon));
   SendMessage(window, WM_SETICON, ICON_SMALL,
               reinterpret_cast<LPARAM>(app_icon));
+
+  IPropertyStore* property_store = nullptr;
+  if (SUCCEEDED(SHGetPropertyStoreForWindow(
+          window, IID_PPV_ARGS(&property_store)))) {
+    PROPVARIANT app_id;
+    PropVariantInit(&app_id);
+    if (SUCCEEDED(InitPropVariantFromString(
+            L"TristanR1903.PokemonEasyRandomize", &app_id))) {
+      property_store->SetValue(PKEY_AppUserModel_ID, app_id);
+      property_store->Commit();
+      PropVariantClear(&app_id);
+    }
+    property_store->Release();
+  }
 
   UpdateTheme(window);
 
