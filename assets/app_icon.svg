@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="ballRed" x2="0" y2="1">
+      <stop stop-color="#f47766"/>
+      <stop offset="1" stop-color="#cc3540"/>
+    </linearGradient>
+    <linearGradient id="ballWhite" x2="0" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dce6df"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#39272b" flood-opacity=".2"/>
+    </filter>
+  </defs>
+  <!-- Lucide Shuffle symbol, enlarged and split into its two arrow directions. -->
+  <g transform="translate(27 27) scale(8.4)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Red arrow: lower left to upper right. -->
+    <g stroke="#d83a42" stroke-width="1.9">
+      <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7h3.8"/>
+    </g>
+    <!-- White arrow: upper left to lower right. -->
+    <g stroke="#ffffff" stroke-width="1.9">
+      <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2M19.5 18h-3.541a4 4 0 0 1-3.3-1.8l-.359-.45"/>
+    </g>
+    <path d="M19.25 4.5Q19.25 4 19.7 4.28l2.2 1.4q.52.32 0 .64l-2.2 1.4q-.45.28-.45-.22Z"
+          fill="#d83a42"/>
+    <path d="M19.25 16.5Q19.25 16 19.7 16.28l2.2 1.4q.52.32 0 .64l-2.2 1.4q-.45.28-.45-.22Z"
+          fill="#fff"/>
+  </g>
+  <!-- Poké Ball foreground mark -->
+  <circle cx="126" cy="126" r="48" fill="url(#ballWhite)" stroke="#39272b" stroke-width="8"/>
+  <path d="M78 126a48 48 0 0 1 96 0Z" fill="url(#ballRed)"/>
+  <path d="M78 126h96" stroke="#39272b" stroke-width="8"/>
+  <circle cx="126" cy="126" r="15" fill="url(#ballWhite)" stroke="#39272b" stroke-width="7"/>
+  <path d="M91 96q17-15 38-13" fill="none" stroke="#fff" stroke-width="5"
+        stroke-linecap="round" opacity=".75"/>
+</svg>
