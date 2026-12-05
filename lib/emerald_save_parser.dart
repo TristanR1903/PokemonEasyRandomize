@@ -145,13 +145,14 @@ class EmeraldSaveParser {
             _u32(bytes, physicalMatches.first * _sectorSize + 0xFFC);
         if (counter > maxCounter) maxCounter = counter;
       }
-      if (valid && blockOffset == block.length)
+      if (valid && blockOffset == block.length) {
         slots.add((
           block: block,
           trainer: _latestValidSector(bytes, _physicalForId(bytes, slot, 0), 0,
               size: 0xF2C),
           counter: maxCounter
         ));
+      }
     }
     if (slots.isEmpty) return null;
     slots.sort((a, b) => b.counter.compareTo(a.counter));
@@ -212,13 +213,21 @@ class EmeraldSaveParser {
     final trainerBlock = trainer;
     final encryptionKey = trainerBlock == null ? 0 : _u32(trainerBlock, 0xAC);
     final inventory = <EmeraldBagItem>[];
-    const pockets = <(int, int, String)>[(0x560, 30, 'Items'), (0x5D8, 30, 'Key items'), (0x650, 16, 'Poké Balls'), (0x690, 64, 'TMs & HMs'), (0x790, 46, 'Berries')];
+    const pockets = <(int, int, String)>[
+      (0x560, 30, 'Items'),
+      (0x5D8, 30, 'Key items'),
+      (0x650, 16, 'Poké Balls'),
+      (0x690, 64, 'TMs & HMs'),
+      (0x790, 46, 'Berries')
+    ];
     for (final (pocketOffset, capacity, pocket) in pockets) {
       for (var slot = 0; slot < capacity; slot++) {
         final slotOffset = pocketOffset + slot * 4;
         final itemId = _u16(block, slotOffset);
         final quantity = (_u16(block, slotOffset + 2) ^ encryptionKey) & 0xFFFF;
-        if (itemId > 0 && quantity > 0) inventory.add(EmeraldBagItem(itemId, quantity, pocket));
+        if (itemId > 0 && quantity > 0) {
+          inventory.add(EmeraldBagItem(itemId, quantity, pocket));
+        }
       }
     }
     return EmeraldSaveSummary(
@@ -227,7 +236,7 @@ class EmeraldSaveParser {
       trainerName: trainer == null ? '' : _decodeNickname(trainer, 0),
       isFemale: trainer != null && trainer[8] == 1,
       inventory: inventory,
-      money: _u32(block, 0x490),
+      money: _u32(block, 0x490) ^ encryptionKey,
     );
   }
 

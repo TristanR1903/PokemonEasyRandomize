@@ -253,6 +253,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     await _setStatus(_t('Suche nach Updates …', 'Checking for updates …'));
+    if (!mounted) return;
     var progressDialogOpen = true;
     unawaited(showDialog<void>(
       context: context,
@@ -277,7 +278,8 @@ class _HomePageState extends State<HomePage> {
     }
 
     try {
-      if (updateRepository.isEmpty || !updateRepository.contains('/')) {
+      if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+          .hasMatch(updateRepository)) {
         throw StateError(_t(
             'Für diese Programmversion ist kein Update-Repository konfiguriert.',
             'No update repository is configured for this build.'));
@@ -339,7 +341,23 @@ class _HomePageState extends State<HomePage> {
         final asset = installers.first;
         final assetUrl = asset['browser_download_url'] as String;
         final fileName = asset['name'] as String;
+        final downloadUri = Uri.tryParse(assetUrl);
+        const expectedReleasePath = '/$updateRepository/releases/download/';
+        if (downloadUri == null ||
+            downloadUri.scheme != 'https' ||
+            downloadUri.host != 'github.com' ||
+            !downloadUri.path.startsWith(expectedReleasePath) ||
+            fileName.isEmpty ||
+            fileName == '.' ||
+            fileName == '..' ||
+            fileName.contains('/') ||
+            fileName.contains(r'\') ||
+            !(fileName.toLowerCase().endsWith('.exe') ||
+                fileName.toLowerCase().endsWith('.msi'))) {
+          throw const FormatException('Invalid GitHub installer asset.');
+        }
         closeProgressDialog();
+        if (!mounted) return;
         final accepted = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
@@ -359,6 +377,7 @@ class _HomePageState extends State<HomePage> {
         );
         if (accepted != true) return;
         await _setStatus(_t('Lade Update herunter …', 'Downloading update …'));
+        if (!mounted) return;
         progressDialogOpen = true;
         unawaited(showDialog<void>(
           context: context,
@@ -1137,8 +1156,27 @@ class _HomePageState extends State<HomePage> {
     if (source.toLowerCase() == destination.toLowerCase()) return;
     final target = File(destination);
     await target.parent.create(recursive: true);
-    if (await target.exists()) await target.delete();
-    await File(source).copy(destination);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final staged = File('$destination.$suffix.tmp');
+    final backup = File('$destination.$suffix.bak');
+    var movedOriginal = false;
+    try {
+      await File(source).copy(staged.path);
+      if (await target.exists()) {
+        await target.rename(backup.path);
+        movedOriginal = true;
+      }
+      await staged.rename(target.path);
+      if (movedOriginal) await backup.delete();
+    } catch (_) {
+      if (movedOriginal && !await target.exists() && await backup.exists()) {
+        await backup.rename(target.path);
+      }
+      rethrow;
+    } finally {
+      if (await staged.exists()) await staged.delete();
+      if (await backup.exists() && await target.exists()) await backup.delete();
+    }
   }
 
   String _newRunId() {
@@ -1151,7 +1189,6 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
         child: Padding(
