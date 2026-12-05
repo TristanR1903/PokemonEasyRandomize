@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -13,6 +14,7 @@ internal sealed class InstallerForm : Form
     private readonly Button install;
     private readonly Label status;
     private readonly string appName = "PokemonEasyRandomize";
+    private const string AppExecutable = "PokemonEasyRandomize.exe";
 
     internal InstallerForm()
     {
@@ -85,6 +87,123 @@ internal sealed class InstallerForm : Form
         AcceptButton = install;
     }
 
+    internal static void RunSilentUpdate(string[] args)
+    {
+        if (args.Length != 5 ||
+            !String.Equals(args[1], "--install-dir", StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(args[3], "--wait-pid", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Ungültige Update-Parameter.");
+
+        int processId;
+        if (!Int32.TryParse(args[4], out processId) || processId <= 0)
+            throw new ArgumentException("Die laufende Programm-ID ist ungültig.");
+
+        InstallUpdate(args[2], processId);
+    }
+
+    internal static bool TryRunLegacySilentUpdate()
+    {
+        // The currently published app starts the installer without arguments.
+        // Give that app a moment to begin closing, then infer its install path.
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            Process[] processes = Process.GetProcessesByName("PokemonEasyRandomize");
+            if (processes.Length > 1)
+            {
+                foreach (Process process in processes) process.Dispose();
+                return false;
+            }
+            if (processes.Length == 1)
+            {
+                using (Process process = processes[0])
+                {
+                    try
+                    {
+                        string executable = process.MainModule.FileName;
+                        if (!String.Equals(Path.GetFileName(executable), AppExecutable, StringComparison.OrdinalIgnoreCase))
+                            return false;
+                        InstallUpdate(Path.GetDirectoryName(executable), process.Id);
+                        return true;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        if (!process.HasExited) throw;
+                    }
+                }
+            }
+            System.Threading.Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    private static void InstallUpdate(string installDirectory, int processId)
+    {
+        string destination = Path.GetFullPath(installDirectory);
+        string executable = Path.Combine(destination, AppExecutable);
+        if (!File.Exists(executable))
+            throw new FileNotFoundException("Die bestehende Installation wurde nicht gefunden.", executable);
+
+        WaitForApplicationToExit(processId, executable);
+        ExtractPayload(destination);
+        if (!File.Exists(executable))
+            throw new FileNotFoundException("Die Programmdatei fehlt nach dem Update.", executable);
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = executable,
+            WorkingDirectory = destination,
+            UseShellExecute = true
+        });
+    }
+
+    private static void WaitForApplicationToExit(int processId, string expectedExecutable)
+    {
+        Process process;
+        try
+        {
+            process = Process.GetProcessById(processId);
+        }
+        catch (ArgumentException)
+        {
+            return;
+        }
+
+        using (process)
+        {
+            if (process.HasExited) return;
+            string runningExecutable = process.MainModule.FileName;
+            if (!String.Equals(Path.GetFullPath(runningExecutable), Path.GetFullPath(expectedExecutable), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Der laufende Prozess gehört nicht zur erkannten Installation.");
+            if (!process.WaitForExit(60000))
+                throw new TimeoutException("Die laufende App wurde nicht rechtzeitig geschlossen.");
+        }
+    }
+
+    private static void ExtractPayload(string destination)
+    {
+        using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload.zip"))
+        {
+            if (payload == null) throw new InvalidOperationException("Installationsdateien fehlen im Paket.");
+            using (var archive = new ZipArchive(payload, ZipArchiveMode.Read))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    string target = Path.GetFullPath(Path.Combine(destination, entry.FullName));
+                    if (!target.StartsWith(destination.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Ungültiger Dateiname im Installationspaket.");
+                    if (entry.FullName.EndsWith("/", StringComparison.Ordinal) || entry.FullName.EndsWith("\\", StringComparison.Ordinal))
+                    {
+                        Directory.CreateDirectory(target);
+                        continue;
+                    }
+                    string parent = Path.GetDirectoryName(target);
+                    if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+                    entry.ExtractToFile(target, true);
+                }
+            }
+        }
+    }
+
     private void InstallClicked(object sender, EventArgs args)
     {
         string destination = Path.GetFullPath(folder.Text.Trim());
@@ -99,29 +218,9 @@ internal sealed class InstallerForm : Form
         try
         {
             Directory.CreateDirectory(destination);
-            using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload.zip"))
-            {
-                if (payload == null) throw new InvalidOperationException("Installationsdateien fehlen im Paket.");
-                using (var archive = new ZipArchive(payload, ZipArchiveMode.Read))
-                {
-                    foreach (ZipArchiveEntry entry in archive.Entries)
-                    {
-                        string target = Path.GetFullPath(Path.Combine(destination, entry.FullName));
-                        if (!target.StartsWith(destination.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("Ungültiger Dateiname im Installationspaket.");
-                        if (entry.FullName.EndsWith("/", StringComparison.Ordinal) || entry.FullName.EndsWith("\\", StringComparison.Ordinal))
-                        {
-                            Directory.CreateDirectory(target);
-                            continue;
-                        }
-                        string parent = Path.GetDirectoryName(target);
-                        if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
-                        entry.ExtractToFile(target, true);
-                    }
-                }
-            }
+            ExtractPayload(destination);
 
-            string executable = Path.Combine(destination, "PokemonEasyRandomize.exe");
+            string executable = Path.Combine(destination, AppExecutable);
             if (!File.Exists(executable)) throw new FileNotFoundException("Die Programmdatei fehlt nach dem Entpacken.", executable);
             if (startMenuShortcut.Checked)
                 CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", appName + ".lnk"), executable);

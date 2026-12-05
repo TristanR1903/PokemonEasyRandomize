@@ -1,7 +1,7 @@
 name: pokemon_easy_randomize
 description: Desktop-Steuerung für Pokémon Easy Randomize.
 publish_to: none
-version: 1.0.1
+version: 1.0.2
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

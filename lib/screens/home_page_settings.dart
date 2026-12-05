@@ -239,14 +239,14 @@ extension HomePageSettings on HomePageState {
         final installer = File(_join(Directory.systemTemp.path, fileName));
         await downloadResponse.pipe(installer.openWrite());
         closeProgressDialog();
-        await _showUpdateResult(
-          _t('Download abgeschlossen', 'Download complete'),
-          _t(
-            'Der Installer wird jetzt gestartet.',
-            'The installer will now start.',
-          ),
-        );
-        await Process.start(installer.path, [],
+        final installDirectory = File(Platform.resolvedExecutable).parent.path;
+        await Process.start(installer.path, [
+          '--update',
+          '--install-dir',
+          installDirectory,
+          '--wait-pid',
+          pid.toString(),
+        ],
             mode: ProcessStartMode.detached);
         await _windowCommand('close');
       } finally {

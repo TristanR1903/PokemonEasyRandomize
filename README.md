@@ -45,7 +45,7 @@ The workflow runs the Flutter tests, builds the Windows release, creates the set
 
 ## Settings and updates
 
-Settings provide native Windows file and folder pickers. The update button checks the latest release of `TristanR1903/PokemonEasyRandomize` and can download and launch its `.exe` or `.msi` installer. The update repository is configured by default for debug and release builds. Forks can override it at build time with `--dart-define=UPDATE_REPOSITORY=owner/repository`. Each published release needs to include an installer asset.
+Settings provide native Windows file and folder pickers. The update button checks the latest release of `TristanR1903/PokemonEasyRandomize` and can download and launch its `.exe` or `.msi` installer. The updater passes the current executable's install directory to the installer, which waits for the app to close, replaces the existing files, and restarts the app without showing the installer window. It also detects this update flow from the previously published app, which started the installer without arguments. The update repository is configured by default for debug and release builds. Forks can override it at build time with `--dart-define=UPDATE_REPOSITORY=owner/repository`. Each published release needs to include an installer asset.
 
 ```powershell
 flutter build windows --release
