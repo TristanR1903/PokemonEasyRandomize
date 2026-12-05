@@ -1,64 +1,14 @@
 import 'dart:typed_data';
 
-/// Extracts party species/levels and badge count from a retail Pokémon
-/// Emerald 128 KiB flash save. Returns null when no valid save slot is found.
-class EmeraldSaveSummary {
-  const EmeraldSaveSummary({
-    required this.party,
-    required this.badges,
-    this.trainerName = '',
-    this.isFemale = false,
-    this.inventory = const [],
-    this.money = 0,
-  });
+import 'models/emerald_save_summary.dart';
+import 'models/emerald_bag_item.dart';
+import 'models/emerald_party_member.dart';
+import 'models/emerald_move_slot.dart';
 
-  final List<EmeraldPartyMember> party;
-  final int badges;
-  final String trainerName;
-  final bool isFemale;
-  final List<EmeraldBagItem> inventory;
-  final int money;
-}
-
-class EmeraldBagItem {
-  const EmeraldBagItem(this.id, this.quantity, this.pocket);
-  final int id;
-  final int quantity;
-  final String pocket;
-}
-
-class EmeraldMoveSlot {
-  const EmeraldMoveSlot(this.id, this.pp, this.ppUps);
-  final int id;
-  final int pp;
-  final int ppUps;
-}
-
-class EmeraldPartyMember {
-  const EmeraldPartyMember({
-    required this.species,
-    required this.level,
-    required this.nickname,
-    this.personality = 0,
-    this.heldItem = 0,
-    this.moves = const [],
-    this.otId = 0,
-  });
-
-  final int species;
-  final int level;
-  final String nickname;
-  final int personality;
-  final int heldItem;
-  final List<EmeraldMoveSlot> moves;
-  final int otId;
-  int get nature => personality % 25;
-  int get abilitySlot => personality & 1;
-
-  String get label => nickname.isEmpty
-      ? 'Pokémon #${species.toString().padLeft(3, '0')} · Lv. $level'
-      : '$nickname · Lv. $level';
-}
+export 'models/emerald_save_summary.dart';
+export 'models/emerald_bag_item.dart';
+export 'models/emerald_party_member.dart';
+export 'models/emerald_move_slot.dart';
 
 class EmeraldSaveParser {
   static const int _sectorSize = 4096;

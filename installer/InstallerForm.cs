@@ -5,17 +5,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-internal static class InstallerProgram
-{
-    [STAThread]
-    private static void Main()
-    {
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new InstallerForm());
-    }
-}
-
 internal sealed class InstallerForm : Form
 {
     private readonly TextBox folder;

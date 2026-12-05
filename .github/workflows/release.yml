@@ -1,0 +1,88 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Validate release tag and app version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw "Expected a tag in vX.Y.Z format, received '$tag'."
+          }
+          $tagVersion = $Matches.version
+          $pubspec = Get-Content pubspec.yaml -Raw
+          if ($pubspec -notmatch '(?m)^version:\s*(?<version>\d+\.\d+\.\d+)(?:\+\d+)?\s*$') {
+            throw 'Could not read a semantic version from pubspec.yaml.'
+          }
+          if ($Matches.version -ne $tagVersion) {
+            throw "Release tag $tag does not match pubspec.yaml version $($Matches.version)."
+          }
+          "RELEASE_VERSION=$tagVersion" >> $env:GITHUB_ENV
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Windows release
+        run: >-
+          flutter build windows --release
+          --build-name "$env:RELEASE_VERSION"
+          --build-number "$env:GITHUB_RUN_NUMBER"
+          --dart-define=APP_VERSION=$env:RELEASE_VERSION
+          --dart-define=UPDATE_REPOSITORY=TristanR1903/PokemonEasyRandomize
+
+      - name: Package installer and portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildOutput = 'build/windows/x64/runner/Release'
+          $releaseOutput = 'release'
+          if (-not (Test-Path "$buildOutput/PokemonEasyRandomize.exe")) {
+            throw "Flutter build output not found at $buildOutput."
+          }
+          New-Item -ItemType Directory -Force -Path $releaseOutput | Out-Null
+          Compress-Archive -Path "$buildOutput/*" -DestinationPath "$releaseOutput/PokemonEasyRandomize-windows-x64.zip" -CompressionLevel Optimal
+          Compress-Archive -Path "$buildOutput/*" -DestinationPath "$releaseOutput/Payload.zip" -CompressionLevel Optimal
+
+          $compiler = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          if (-not (Test-Path $compiler)) {
+            throw ".NET Framework C# compiler not found at $compiler."
+          }
+          & $compiler /nologo /target:winexe /out:"$releaseOutput/PokemonEasyRandomize-Setup.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /resource:"$releaseOutput/Payload.zip,Payload.zip" .\installer\InstallerProgram.cs .\installer\InstallerForm.cs
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installer compilation failed with exit code $LASTEXITCODE."
+          }
+          Remove-Item "$releaseOutput/Payload.zip"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" `
+            release/PokemonEasyRandomize-Setup.exe `
+            release/PokemonEasyRandomize-windows-x64.zip `
+            --title "Pokémon Easy Randomize $env:RELEASE_VERSION" `
+            --generate-notes

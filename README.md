@@ -30,14 +30,25 @@ Build the Windows release:
 flutter build windows --release
 ```
 
-The simple Windows installer source is in `installer/PokemonEasyRandomize-Installer.cs`. Build outputs and installer payloads are generated locally and are not tracked in Git.
+The simple Windows installer source is in `installer/InstallerProgram.cs` and `installer/InstallerForm.cs`. Build outputs and installer payloads are generated locally and are not tracked in Git.
+
+## Release on GitHub
+
+Releases are built and published by GitHub Actions when a version tag is pushed. Update the `version` in `pubspec.yaml` (without the build number) and push a matching tag, for example:
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+The workflow runs the Flutter tests, builds the Windows release, creates the setup executable and a portable ZIP, then publishes both files as assets on a GitHub Release. The tag must match the version in `pubspec.yaml`, such as `v1.0.1` for `version: 1.0.1+2`. The release version is embedded in the app so its update check can compare versions correctly. GitHub Actions uses its repository token; no separate secret is needed.
 
 ## Settings and updates
 
-Settings provide native Windows file and folder pickers. The update button checks the latest GitHub Release and can download and launch its `.exe` or `.msi` installer. Release builds must be compiled with `--dart-define=UPDATE_REPOSITORY=owner/repository`, and each published release needs to include an installer asset. For example:
+Settings provide native Windows file and folder pickers. The update button checks the latest release of `TristanR1903/PokemonEasyRandomize` and can download and launch its `.exe` or `.msi` installer. The update repository is configured by default for debug and release builds. Forks can override it at build time with `--dart-define=UPDATE_REPOSITORY=owner/repository`. Each published release needs to include an installer asset.
 
 ```powershell
-flutter build windows --release --dart-define=UPDATE_REPOSITORY=owner/repository
+flutter build windows --release
 ```
 
 The installer lets users opt in to desktop and Start menu shortcuts; both are off by default.
