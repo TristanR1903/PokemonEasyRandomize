@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../app_config.dart';
 import 'home_page.dart';
 import '../emerald_save_parser.dart';
+import '../emerald_species_mapper.dart';
 import '../models/run_record.dart';
 import '../widgets/emerald_trainer_sprite.dart';
 import '../widgets/gym_badge.dart';

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../emerald_save_parser.dart';
+import '../emerald_species_mapper.dart';
 
 class PokemonInventorySlot extends StatelessWidget {
   const PokemonInventorySlot(
@@ -10,9 +11,7 @@ class PokemonInventorySlot extends StatelessWidget {
 
   int? get _nationalDex {
     final species = member?.species;
-    if (species == null || species < 1 || species > 411) return null;
-    if (species >= 252 && species <= 276) return 201;
-    return species > 276 ? species - 25 : species;
+    return species == null ? null : EmeraldSpeciesMapper.nationalDex(species);
   }
 
   @override

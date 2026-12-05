@@ -726,9 +726,8 @@ extension HomePageView on HomePageState {
   void _showPokemonDetails(RunRecord run, EmeraldPartyMember member) {
     final starter = run.actualStarter != null &&
         member.nickname.toLowerCase() == run.actualStarter!.toLowerCase();
-    final dex = member.species >= 252 && member.species <= 276
-        ? 201
-        : (member.species > 276 ? member.species - 25 : member.species);
+    final dex =
+        EmeraldSpeciesMapper.nationalDex(member.species) ?? member.species;
     showDialog<void>(
       context: context,
       builder: (context) => FutureBuilder<Map<String, dynamic>>(
